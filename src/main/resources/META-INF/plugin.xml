@@ -13,7 +13,7 @@
         <h3>Supported IDEs</h3>
         <ul>
             <li><b>IntelliJ IDEA</b>: 2026.2+ (Community & Ultimate)</li>
-            <li><b>Android Studio</b>: 2026.2+ (Ladybug, Meerkat, and newer)</li>
+            <li><b>Android Studio</b>: 2026.2+ (Rabbit 2 and newer)</li>
         </ul>
 
         <h3>Key Features</h3>
@@ -33,6 +33,16 @@
     ]]></description>
 
     <change-notes><![CDATA[
+        <h3>1.0.2</h3>
+        <ul>
+            <li>Replaced deprecated <code>BrowserUtil.browse(File)</code> with <code>BrowserUtil.browse(Path)</code> for full forward compatibility.</li>
+            <li>Updated Android Studio compatibility label to Rabbit 2 (2026.2+).</li>
+        </ul>
+        <h3>1.0.1</h3>
+        <ul>
+            <li>Decoupled JCEF as an optional dependency (<code>viewmd-jcef.xml</code>) for Android Studio environments without JCEF.</li>
+            <li>Hardened JCEF panel reflection guards to eliminate experimental API warnings.</li>
+        </ul>
         <h3>1.0.0</h3>
         <ul>
             <li>Initial public release of ViewMD for Android Studio and IntelliJ IDEA.</li>

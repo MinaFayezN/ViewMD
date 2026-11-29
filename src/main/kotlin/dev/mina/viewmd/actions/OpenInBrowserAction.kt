@@ -49,7 +49,7 @@ class OpenInBrowserAction : AnAction("Open Preview in Browser", "Open full ViewM
                 project = project,
                 isDark = isDark
             )
-            BrowserUtil.browse(tempPath.toFile())
+            BrowserUtil.browse(tempPath)
         } catch (ex: Exception) {
             Messages.showErrorDialog(project, "Failed to export and open in browser: ${ex.message}", "ViewMD")
         }
