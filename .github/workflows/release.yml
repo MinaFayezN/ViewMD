@@ -36,6 +36,7 @@ jobs:
         with:
           distribution: zulu
           java-version: 25
+          problem-matcher: true
 
       # Setup Gradle
       - name: Setup Gradle
