@@ -45,6 +45,14 @@ Every Kotlin source file, test file, CSS stylesheet, and JavaScript file must ma
 - ViewMD is **100% offline**: never introduce remote CDN links, external web fonts, or unbundled network calls.
 - Never commit absolute personal machine paths (e.g. `/home/<user>/...`). Use relative paths or `~` expansion.
 
+### 4. Dependency Update Protocol
+When reviewing or applying any dependency update (libraries, Gradle wrapper/plugins, GitHub Actions, npm packages):
+1. **Inspect Current Usage**: Audit all usages and logic in the codebase/workflows for the current version.
+2. **Review All Release Notes**: Check release notes and upgrade guides for the target version **and every intermediate version** between current and target to identify breaking changes, new defaults, deprecations, or requirement shifts.
+3. **Preserve Logic & Behavior**: Follow official upgrade guidelines (or release notes) to keep existing logic, compilation, and behavior intact without regressions.
+4. **Escalate Ambiguities**: If any change might alter behavior/logic or requires a design decision, raise it to the maintainer with proposed options and a clear recommendation before merging.
+5. **Verify & Record**: Ensure all checks pass and record the upgrade impact analysis in the PR review.
+
 ---
 
 ## Development Workflow
