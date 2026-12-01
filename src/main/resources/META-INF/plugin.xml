@@ -33,6 +33,12 @@
     ]]></description>
 
     <change-notes><![CDATA[
+        <h3>1.0.3</h3>
+        <ul>
+            <li>Removed internal <code>CodeFenceGeneratingProvider</code> extensions for full JetBrains Marketplace compatibility (zero internal/experimental API usages).</li>
+            <li>Moved live PlantUML rendering to an off-thread <code>BrowserPipe</code> bridge with SVG XSS sanitization, client-side caching, and CSS cloaking to prevent flicker.</li>
+            <li>Hardened standalone HTML export to render PlantUML blocks after IDE artifact cleanup with syntax-tag stripping and error fallback preservation.</li>
+        </ul>
         <h3>1.0.2</h3>
         <ul>
             <li>Replaced deprecated <code>BrowserUtil.browse(File)</code> with <code>BrowserUtil.browse(Path)</code> for full forward compatibility.</li>
@@ -84,10 +90,5 @@
             id="dev.mina.viewmd.settings"
             displayName="ViewMD"
             nonDefaultProject="true" />
-    </extensions>
-
-    <extensions defaultExtensionNs="org.intellij.markdown">
-        <fenceGeneratingProvider implementation="dev.mina.viewmd.diagram.MermaidCodeFenceGeneratingProvider" order="first" />
-        <fenceGeneratingProvider implementation="dev.mina.viewmd.diagram.PlantUmlCodeFenceGeneratingProvider" order="first" />
     </extensions>
 </idea-plugin>

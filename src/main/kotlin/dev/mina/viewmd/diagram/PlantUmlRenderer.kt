@@ -35,6 +35,9 @@ object PlantUmlRenderer {
     private const val MAX_CACHE_SIZE = 200
 
     private val FORBIDDEN_DIRECTIVES = Regex("(?im)^\\s*!(include|includesub|import|load_path|dirpath|define_from_file)\\b")
+    private val SCRIPT_BLOCK_REGEX = Regex("<script\\b[^>]*>[\\s\\S]*?</script>", RegexOption.IGNORE_CASE)
+    private val SCRIPT_SELF_CLOSING_REGEX = Regex("<script\\b[^>]*/>", RegexOption.IGNORE_CASE)
+    private val JAVASCRIPT_URI_REGEX = Regex("""(\b(?:xlink:)?href\s*=\s*['"])\s*javascript:[^'"]*(['"])""", RegexOption.IGNORE_CASE)
 
     private val lock = Any()
     private val cache = object : LinkedHashMap<String, String>(MAX_CACHE_SIZE, 0.75f, true) {
@@ -74,7 +77,7 @@ object PlantUmlRenderer {
             if (desc == null || os.size() == 0) {
                 return Result.failure(IllegalStateException("PlantUML produced empty output"))
             }
-            val svg = os.toString(StandardCharsets.UTF_8)
+            val svg = sanitizeSvg(os.toString(StandardCharsets.UTF_8))
             synchronized(lock) {
                 cache[cacheKey] = svg
             }
@@ -82,6 +85,13 @@ object PlantUmlRenderer {
         } catch (e: Throwable) {
             Result.failure(e)
         }
+    }
+
+    internal fun sanitizeSvg(svg: String): String {
+        return svg
+            .replace(SCRIPT_BLOCK_REGEX, "")
+            .replace(SCRIPT_SELF_CLOSING_REGEX, "")
+            .replace(JAVASCRIPT_URI_REGEX) { match -> "${match.groupValues[1]}#${match.groupValues[2]}" }
     }
 
     private fun sha256(input: String): String {

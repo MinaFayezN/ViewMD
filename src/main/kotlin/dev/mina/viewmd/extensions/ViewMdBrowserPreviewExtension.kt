@@ -18,6 +18,7 @@
 
 package dev.mina.viewmd.extensions
 
+import com.google.gson.JsonParser
 import com.intellij.ide.ui.LafManager
 import com.intellij.ide.ui.LafManagerListener
 import com.intellij.openapi.Disposable
@@ -27,11 +28,13 @@ import com.intellij.openapi.util.Disposer
 import dev.mina.viewmd.css.CssResolver
 import dev.mina.viewmd.css.CssStatus
 import dev.mina.viewmd.css.CssWatcher
+import dev.mina.viewmd.diagram.PlantUmlRenderer
 import dev.mina.viewmd.settings.ViewMdSettings
 import dev.mina.viewmd.settings.ViewMdSettingsListener
 import org.intellij.plugins.markdown.extensions.MarkdownBrowserPreviewExtension
 import org.intellij.plugins.markdown.ui.preview.MarkdownHtmlPanel
 import org.intellij.plugins.markdown.ui.preview.ResourceProvider
+import java.lang.reflect.Proxy
 import java.nio.file.Files
 
 class ViewMdBrowserPreviewExtension(
@@ -68,6 +71,12 @@ class ViewMdBrowserPreviewExtension(
     @Volatile
     private var isDisposed = false
 
+    @Volatile
+    private var subscribedPipe: Any? = null
+
+    @Volatile
+    private var plantUmlHandlerProxy: Any? = null
+
     init {
         val busConnection = ApplicationManager.getApplication().messageBus.connect(this)
 
@@ -84,8 +93,80 @@ class ViewMdBrowserPreviewExtension(
             applySettings(settings)
         })
 
+        // Subscribe to live PlantUML rendering requests over BrowserPipe
+        subscribePlantUmlRequests()
+
         // Initialize custom CSS watching and initial settings
         applySettings(ViewMdSettings.instance.state)
+    }
+
+    private fun subscribePlantUmlRequests() {
+        try {
+            val pipeMethod = panel.javaClass.methods.firstOrNull { it.name == "getBrowserPipe" && it.parameterCount == 0 }
+            val pipe = pipeMethod?.invoke(panel) ?: return
+            val subscribeMethod = pipe.javaClass.methods.firstOrNull {
+                it.name == "subscribe" &&
+                    it.parameterCount == 2 &&
+                    it.parameterTypes[0] == String::class.java &&
+                    it.parameterTypes[1].isInterface
+            } ?: return
+
+            val handlerInterface = subscribeMethod.parameterTypes[1]
+            val proxy = Proxy.newProxyInstance(
+                handlerInterface.classLoader,
+                arrayOf(handlerInterface)
+            ) { proxyObj, method, args ->
+                when (method.name) {
+                    "equals" -> proxyObj === args?.firstOrNull()
+                    "hashCode" -> System.identityHashCode(proxyObj)
+                    "toString" -> "ViewMdPlantUmlPipeHandler"
+                    else -> {
+                        val rawPayload = args?.firstOrNull() as? String
+                        if (rawPayload != null && !isDisposed) {
+                            handlePlantUmlRequest(rawPayload)
+                            true
+                        } else {
+                            false
+                        }
+                    }
+                }
+            }
+
+            subscribeMethod.invoke(pipe, PLANTUML_REQUEST_CHANNEL, proxy)
+            subscribedPipe = pipe
+            plantUmlHandlerProxy = proxy
+        } catch (e: Throwable) {
+            logger.debug("BrowserPipe PlantUML subscription omitted/failed", e)
+        }
+    }
+
+    private fun handlePlantUmlRequest(rawPayload: String) {
+        val (reqHash, source) = try {
+            val obj = JsonParser.parseString(rawPayload).asJsonObject
+            val reqHash = obj.get("reqHash")?.asString ?: return
+            val source = obj.get("source")?.asString ?: return
+            reqHash to source
+        } catch (e: Throwable) {
+            logger.debug("Invalid PlantUML request payload", e)
+            return
+        }
+
+        ApplicationManager.getApplication().executeOnPooledThread {
+            if (isDisposed) return@executeOnPooledThread
+            val result = PlantUmlRenderer.renderToSvg(source)
+            if (isDisposed) return@executeOnPooledThread
+
+            val responseJson = result.fold(
+                onSuccess = { svg ->
+                    """{"type":"PUML_RESULT","reqHash":"${escapeJson(reqHash)}","svg":"${escapeJson(svg)}"}"""
+                },
+                onFailure = { err ->
+                    val message = err.message ?: "Unknown PlantUML rendering error"
+                    """{"type":"PUML_RESULT","reqHash":"${escapeJson(reqHash)}","error":"${escapeJson(message)}","source":"${escapeJson(source)}"}"""
+                }
+            )
+            sendToBrowser("PUML_RESULT", responseJson)
+        }
     }
 
     private fun sendThemeEvent(isDark: Boolean) {
@@ -193,6 +274,27 @@ class ViewMdBrowserPreviewExtension(
 
     override fun dispose() {
         isDisposed = true
+        val pipe = subscribedPipe
+        val handler = plantUmlHandlerProxy
+        subscribedPipe = null
+        plantUmlHandlerProxy = null
+        if (pipe != null && handler != null) {
+            try {
+                val removeMethod = pipe.javaClass.methods.firstOrNull {
+                    it.name == "removeSubscription" &&
+                        it.parameterCount == 2 &&
+                        it.parameterTypes[0] == String::class.java &&
+                        it.parameterTypes[1].isInstance(handler)
+                }
+                removeMethod?.invoke(pipe, PLANTUML_REQUEST_CHANNEL, handler)
+            } catch (e: Throwable) {
+                logger.debug("BrowserPipe unsubscribe omitted/failed", e)
+            }
+        }
+    }
+
+    companion object {
+        const val PLANTUML_REQUEST_CHANNEL = "viewmd:puml:request"
     }
 
     class Provider : MarkdownBrowserPreviewExtension.Provider {

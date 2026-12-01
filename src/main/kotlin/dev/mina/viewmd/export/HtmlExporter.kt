@@ -21,6 +21,7 @@ package dev.mina.viewmd.export
 import com.intellij.openapi.project.Project
 import dev.mina.viewmd.css.CssResolver
 import dev.mina.viewmd.css.CssStatus
+import dev.mina.viewmd.diagram.PlantUmlRenderer
 import dev.mina.viewmd.settings.ViewMdSettings
 import dev.mina.viewmd.util.HtmlUtils
 import java.nio.charset.StandardCharsets
@@ -100,6 +101,9 @@ object HtmlExporter {
         sanitizedBody = sanitizedBody
             .replace(Regex("<a\\b[^>]*\\bhref=['\"]#['\"][^>]*>\\s*</a>", RegexOption.IGNORE_CASE), "")
 
+        // 8. Render PlantUML / PUML fenced code blocks to inline SVG (after IDE artifact stripping)
+        sanitizedBody = rewritePlantUmlBlocks(sanitizedBody)
+
         return """
         <!doctype html>
         <html lang="en" data-theme="$initialTheme">
@@ -140,6 +144,45 @@ object HtmlExporter {
         val tempFile = Files.createTempFile("viewmd-export-", ".html")
         Files.writeString(tempFile, html, StandardCharsets.UTF_8)
         return tempFile
+    }
+
+    private val PLANTUML_BLOCK_REGEX = Regex(
+        """<pre\b[^>]*>\s*<code\b[^>]*\bclass=['"][^'"]*\blanguage-(?:plantuml|puml)\b[^'"]*['"][^>]*>(.*?)</code>\s*</pre>""",
+        setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)
+    )
+    private val INNER_HTML_TAG_REGEX = Regex("<[^>]+>")
+    private val HTML_ENTITY_REGEX = Regex("&(lt|gt|quot|apos|amp|#39|#x27);", RegexOption.IGNORE_CASE)
+
+    internal fun rewritePlantUmlBlocks(html: String): String {
+        return PLANTUML_BLOCK_REGEX.replace(html) { match ->
+            val rawCodeBody = match.groupValues[1]
+            val withoutTags = INNER_HTML_TAG_REGEX.replace(rawCodeBody, "")
+            val source = unescapeHtmlEntities(withoutTags).trim()
+
+            PlantUmlRenderer.renderToSvg(source).fold(
+                onSuccess = { svg ->
+                    """<div class="viewmd-diagram-container viewmd-plantuml-container">$svg</div>"""
+                },
+                onFailure = { err ->
+                    val msg = HtmlUtils.escapeHtml(err.message ?: "Unknown PlantUML rendering error")
+                    val escapedSource = HtmlUtils.escapeHtml(source)
+                    """<div class="viewmd-diagram-error"><div class="viewmd-diagram-error-title">PlantUML rendering failed: $msg</div><pre class="viewmd-diagram-error-source"><code>$escapedSource</code></pre></div>"""
+                }
+            )
+        }
+    }
+
+    private fun unescapeHtmlEntities(input: String): String {
+        return HTML_ENTITY_REGEX.replace(input) { match ->
+            when (match.groupValues[1].lowercase()) {
+                "lt" -> "<"
+                "gt" -> ">"
+                "quot" -> "\""
+                "apos", "#39", "#x27" -> "'"
+                "amp" -> "&"
+                else -> match.value
+            }
+        }
     }
 
     private fun resolveCustomCss(project: Project?): String {

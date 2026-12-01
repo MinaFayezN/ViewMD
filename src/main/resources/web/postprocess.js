@@ -167,16 +167,15 @@
       // Ignore if already initialized
     }
 
-    // 1. Standalone pre.mermaid blocks
-    const preBlocks = document.querySelectorAll('pre.mermaid:not(.viewmd-mermaid-rendered)');
-    preBlocks.forEach((block, index) => {
-      const source = (block.textContent || '').trim();
-      renderMermaidElement(block, source, `mermaid-pre-${Date.now()}-${index}`);
-    });
-
-    // 2. JetBrains Markdown mermaid fence blocks (<div class="mermaid" data-actual-fence-content="...">)
+    // 1. JetBrains Markdown mermaid fence blocks (<div class="mermaid" data-actual-fence-content="...">)
     const jbDivBlocks = document.querySelectorAll('div.mermaid[data-actual-fence-content]:not(.viewmd-mermaid-rendered)');
     jbDivBlocks.forEach((block, index) => {
+      // Coexistence: skip if JetBrains' bundled Mermaid plugin already rendered this block
+      if (block.getAttribute('data-processed') === 'true' || block.querySelector('svg')) {
+        block.classList.add('viewmd-mermaid-rendered');
+        return;
+      }
+
       let source = '';
       const b64 = block.getAttribute('data-actual-fence-content');
       if (b64) {
@@ -223,11 +222,13 @@
     if (!mermaidApi) return;
 
     mermaidApi.render(id, source).then(({ svg }) => {
+      if (!targetElement.isConnected || !targetElement.parentNode) return;
       const container = document.createElement('div');
       container.className = 'viewmd-diagram-container';
       container.innerHTML = svg;
       targetElement.parentNode.replaceChild(container, targetElement);
     }).catch((err) => {
+      if (!targetElement.isConnected || !targetElement.parentNode) return;
       console.warn('Mermaid rendering failed for:', source, err);
       const errDiv = document.createElement('div');
       errDiv.className = 'viewmd-diagram-error';
@@ -237,6 +238,112 @@
       `;
       targetElement.parentNode.replaceChild(errDiv, targetElement);
     });
+  }
+
+  const plantUmlSvgCache = new Map();
+  const pendingPlantUml = new Map();
+
+  function fnv1aHash(str) {
+    let hash = 0x811c9dc5;
+    for (let i = 0; i < str.length; i++) {
+      hash ^= str.charCodeAt(i);
+      hash = Math.imul(hash, 0x01000193);
+    }
+    return (hash >>> 0).toString(16);
+  }
+
+  function applyPlantUmlSvg(targetElement, svg) {
+    if (!targetElement || !targetElement.isConnected || !targetElement.parentNode) return;
+    const container = document.createElement('div');
+    container.className = 'viewmd-diagram-container viewmd-plantuml-container';
+    container.innerHTML = svg;
+    targetElement.parentNode.replaceChild(container, targetElement);
+  }
+
+  function applyPlantUmlError(targetElement, errorMessage, source) {
+    if (!targetElement || !targetElement.isConnected || !targetElement.parentNode) return;
+    const errDiv = document.createElement('div');
+    errDiv.className = 'viewmd-diagram-error';
+    errDiv.innerHTML = `
+      <div class="viewmd-diagram-error-title">PlantUML rendering failed: ${escapeHtml(errorMessage || 'Unknown PlantUML rendering error')}</div>
+      <pre class="viewmd-diagram-error-source"><code>${escapeHtml(source || '')}</code></pre>
+    `;
+    targetElement.parentNode.replaceChild(errDiv, targetElement);
+  }
+
+  function renderPlantUmlDiagrams() {
+    if (!(window.__IntelliJTools && window.__IntelliJTools.messagePipe)) return;
+
+    const codeBlocks = document.querySelectorAll('code.language-plantuml, code.language-puml');
+    codeBlocks.forEach((code) => {
+      const targetElement = (code.parentElement && code.parentElement.tagName === 'PRE')
+        ? code.parentElement
+        : code;
+      if (targetElement.classList.contains('viewmd-diagram-error-source')) return;
+
+      const source = (code.textContent || '').trim();
+      const reqHash = fnv1aHash(source);
+      if (targetElement.classList.contains('viewmd-puml-rendered') && targetElement.dataset.viewmdPumlHash === reqHash) {
+        return;
+      }
+
+      targetElement.classList.add('viewmd-puml-rendered', 'viewmd-copy-ready');
+      code.classList.add('viewmd-puml-rendered');
+      targetElement.dataset.viewmdPumlHash = reqHash;
+
+      if (plantUmlSvgCache.has(reqHash)) {
+        applyPlantUmlSvg(targetElement, plantUmlSvgCache.get(reqHash));
+        return;
+      }
+
+      let targets = pendingPlantUml.get(reqHash);
+      const alreadyInFlight = Boolean(targets && targets.length > 0);
+      if (!targets) {
+        targets = [];
+        pendingPlantUml.set(reqHash, targets);
+      }
+      targets.push({ targetElement, source });
+
+      if (!alreadyInFlight) {
+        try {
+          window.__IntelliJTools.messagePipe.post(
+            'viewmd:puml:request',
+            JSON.stringify({ reqHash, source })
+          );
+        } catch (e) {
+          pendingPlantUml.delete(reqHash);
+        }
+      }
+    });
+  }
+
+  function handlePlantUmlResult(payload) {
+    const reqHash = payload.reqHash;
+    if (typeof reqHash !== 'string') return;
+    const targets = pendingPlantUml.get(reqHash);
+    pendingPlantUml.delete(reqHash);
+
+    if (typeof payload.svg === 'string' && payload.svg.length > 0) {
+      if (plantUmlSvgCache.size >= 200) {
+        const oldestKey = plantUmlSvgCache.keys().next().value;
+        plantUmlSvgCache.delete(oldestKey);
+      }
+      plantUmlSvgCache.set(reqHash, payload.svg);
+
+      if (targets) {
+        targets.forEach(({ targetElement }) => {
+          if (targetElement.isConnected && targetElement.dataset.viewmdPumlHash === reqHash) {
+            applyPlantUmlSvg(targetElement, payload.svg);
+          }
+        });
+      }
+    } else if (targets) {
+      targets.forEach(({ targetElement, source }) => {
+        if (targetElement.isConnected && targetElement.dataset.viewmdPumlHash === reqHash) {
+          applyPlantUmlError(targetElement, payload.error, payload.source || source);
+        }
+      });
+    }
   }
 
   function escapeHtml(str) {
@@ -422,7 +529,7 @@
     }
   }
 
-  const ALLOWED_MESSAGE_TYPES = ['THEME_CHANGED', 'SETTINGS_CHANGED', 'CUSTOM_CSS_CHANGED'];
+  const ALLOWED_MESSAGE_TYPES = ['THEME_CHANGED', 'SETTINGS_CHANGED', 'CUSTOM_CSS_CHANGED', 'PUML_RESULT'];
 
   function handleViewMdPayload(payload) {
     if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return;
@@ -439,6 +546,8 @@
       if (typeof payload.css === 'string') {
         applyCustomCss(payload.css);
       }
+    } else if (payload.type === 'PUML_RESULT') {
+      handlePlantUmlResult(payload);
     }
   }
 
@@ -464,8 +573,12 @@
   }
 
   function addCopyButtonsToCodeBlocks() {
-    const pres = document.querySelectorAll('pre:not(.viewmd-copy-ready)');
+    const pres = document.querySelectorAll('pre:not(.viewmd-copy-ready):not(.mermaid):not(.viewmd-diagram-error-source)');
     pres.forEach((pre) => {
+      if (pre.querySelector('code.language-mermaid, code.language-plantuml, code.language-puml')) {
+        pre.classList.add('viewmd-copy-ready');
+        return;
+      }
       pre.classList.add('viewmd-copy-ready');
       const btn = document.createElement('button');
       btn.className = 'viewmd-copy-btn';
@@ -603,6 +716,7 @@
     wrapTables();
     enhanceFrontMatter();
     renderMermaidDiagrams();
+    renderPlantUmlDiagrams();
     addTableToolbar();
     addCopyButtonsToCodeBlocks();
   }
@@ -615,13 +729,14 @@
 
   let debounceTimer = null;
   const observer = new MutationObserver(() => {
-    if (debounceTimer) return;
+    clearTimeout(debounceTimer);
     debounceTimer = setTimeout(() => {
       debounceTimer = null;
       cleanExternalBrowserArtifacts();
       initThemeToggle();
       wrapTables();
       renderMermaidDiagrams();
+      renderPlantUmlDiagrams();
       addTableToolbar();
       addCopyButtonsToCodeBlocks();
     }, 50);
@@ -630,5 +745,6 @@
   observer.observe(document.body || document.documentElement, {
     childList: true,
     subtree: true,
+    characterData: true,
   });
 })();

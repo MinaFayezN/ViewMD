@@ -218,6 +218,13 @@ blockquote {
 }
 
 /* Diagram containers & Error boxes (R-DIA-1..4) */
+pre.mermaid:not(.viewmd-mermaid-rendered),
+pre:has(> code.language-mermaid):not(.viewmd-mermaid-rendered),
+pre:has(> code.language-plantuml):not(.viewmd-puml-rendered),
+pre:has(> code.language-puml):not(.viewmd-puml-rendered) {
+  visibility: hidden;
+}
+
 .viewmd-diagram-container {
   display: block;
   margin: 1.5em 0;

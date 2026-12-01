@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.3] - 2026-12-01
+
+### Fixed
+- **Internal API Removal**: Removed `MermaidCodeFenceGeneratingProvider` and `PlantUmlCodeFenceGeneratingProvider` (`CodeFenceGeneratingProvider` / `fenceGeneratingProvider`), eliminating all 6 `@ApiStatus.Internal` usages flagged by JetBrains Marketplace Plugin Verifier.
+- **Live PlantUML JCEF Bridge**: Replaced server-side `CodeFenceGeneratingProvider` with an off-thread `BrowserPipe` request/response bridge (`viewmd:puml:request` / `PUML_RESULT`), SVG XSS sanitization, client-side caching, trailing-edge `MutationObserver` debounce, and CSS cloaking to prevent flicker.
+- **Standalone HTML Export**: Added server-side PlantUML `<pre><code class="language-plantuml|language-puml">` rendering after IDE artifact cleanup, with syntax-tag stripping, single-pass entity unescaping, and `.viewmd-diagram-error` fallback preservation.
+- **Strict Plugin Verifier Gates**: Added `INTERNAL_API_USAGES`, `EXPERIMENTAL_API_USAGES`, and `DEPRECATED_API_USAGES` to `VerifyPluginTask.FailureLevel` in `build.gradle.kts`.
+
 ## [1.0.2] - 2026-11-29
 
 ### Fixed

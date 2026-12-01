@@ -161,4 +161,43 @@ class HtmlExporterTest {
         assertFalse("Must not contain phantom # anchor jumps", contentBody.contains("href=\"#\""))
         assertFalse("Must not contain phantom # anchor jumps (single quote)", contentBody.contains("href='#'"))
     }
+
+    @Test
+    fun testGenerateStandaloneHtmlRendersPlantUmlAfterArtifactStripping() {
+        val bodyHtml = """
+            <pre class="code-fence"><div class="code-fence-highlighter-copy-button"><img class="code-fence-highlighter-copy-button-icon"></div><code class="language-plantuml"><span class="kw">@startuml</span>
+            Alice -&gt; Bob: &quot;hi &amp; bye&quot;
+            <span class="kw">@enduml</span></code></pre>
+        """.trimIndent()
+
+        val html = HtmlExporter.generateStandaloneHtml(
+            title = "PlantUML Export",
+            bodyHtml = bodyHtml,
+            project = null
+        )
+
+        val contentBody = html.substringAfter("<div class=\"viewmd-content\">").substringBefore("<script>")
+        assertTrue(contentBody.contains("viewmd-plantuml-container"))
+        assertTrue(contentBody.contains("<svg"))
+        assertFalse(contentBody.contains("language-plantuml"))
+        assertFalse(contentBody.contains("code-fence-highlighter-copy-button"))
+    }
+
+    @Test
+    fun testGenerateStandaloneHtmlPreservesErrorFallbackForInvalidPlantUml() {
+        val bodyHtml = """
+            <pre><code class="language-puml">!include /etc/passwd
+            Alice -&gt; Bob</code></pre>
+        """.trimIndent()
+
+        val html = HtmlExporter.generateStandaloneHtml(
+            title = "PlantUML Error Export",
+            bodyHtml = bodyHtml,
+            project = null
+        )
+
+        assertTrue(html.contains("viewmd-diagram-error"))
+        assertTrue(html.contains("PlantUML rendering failed:"))
+        assertTrue(html.contains("Alice -&gt; Bob"))
+    }
 }

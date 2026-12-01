@@ -20,7 +20,11 @@ package dev.mina.viewmd.extensions
 
 import com.intellij.openapi.util.Disposer
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
+import io.mockk.every
 import io.mockk.mockk
+import io.mockk.slot
+import io.mockk.verify
+import org.intellij.plugins.markdown.ui.preview.BrowserPipe
 import org.intellij.plugins.markdown.ui.preview.MarkdownHtmlPanel
 
 class ViewMdBrowserPreviewExtensionTest : BasePlatformTestCase() {
@@ -60,5 +64,20 @@ class ViewMdBrowserPreviewExtensionTest : BasePlatformTestCase() {
 
         val jsResource = provider.loadResource("web/postprocess.js")
         assertNotNull(jsResource)
+    }
+
+    fun testSubscribesAndUnsubscribesPlantUmlBrowserPipeOnDispose() {
+        val pipe = mockk<BrowserPipe>(relaxed = true)
+        val panel = mockk<MarkdownHtmlPanel>(relaxed = true)
+        every { panel.getBrowserPipe() } returns pipe
+
+        val handlerSlot = slot<BrowserPipe.Handler>()
+        val extension = ViewMdBrowserPreviewExtension(panel)
+
+        verify { pipe.subscribe(ViewMdBrowserPreviewExtension.PLANTUML_REQUEST_CHANNEL, capture(handlerSlot)) }
+
+        Disposer.dispose(extension)
+
+        verify { pipe.removeSubscription(ViewMdBrowserPreviewExtension.PLANTUML_REQUEST_CHANNEL, handlerSlot.captured) }
     }
 }

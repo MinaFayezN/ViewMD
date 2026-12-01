@@ -26,7 +26,10 @@ intellijPlatform {
         failureLevel.set(
             listOf(
                 VerifyPluginTask.FailureLevel.COMPATIBILITY_PROBLEMS,
-                VerifyPluginTask.FailureLevel.INVALID_PLUGIN
+                VerifyPluginTask.FailureLevel.INVALID_PLUGIN,
+                VerifyPluginTask.FailureLevel.INTERNAL_API_USAGES,
+                VerifyPluginTask.FailureLevel.EXPERIMENTAL_API_USAGES,
+                VerifyPluginTask.FailureLevel.DEPRECATED_API_USAGES
             )
         )
     }

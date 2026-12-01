@@ -19,6 +19,7 @@
 package dev.mina.viewmd.diagram
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -145,5 +146,23 @@ class PlantUmlRendererTest {
         assertTrue(result.isFailure)
         val ex = result.exceptionOrNull()
         assertTrue(ex is SecurityException)
+    }
+
+    @Test
+    fun testSanitizeSvgStripsScriptTagsAndJavascriptUris() {
+        val dirtySvg = """
+            <svg xmlns="http://www.w3.org/2000/svg">
+              <script>alert(1)</script>
+              <script type="text/javascript" />
+              <a href="javascript:alert(2)" xlink:href='javascript:void(0)'>
+                <text>click</text>
+              </a>
+            </svg>
+        """.trimIndent()
+
+        val cleaned = PlantUmlRenderer.sanitizeSvg(dirtySvg)
+        assertFalse(cleaned.contains("<script", ignoreCase = true))
+        assertFalse(cleaned.contains("javascript:", ignoreCase = true))
+        assertTrue(cleaned.contains("<text>click</text>"))
     }
 }
