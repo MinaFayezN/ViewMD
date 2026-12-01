@@ -154,6 +154,7 @@
 
   function renderMermaidDiagrams() {
     const mermaidApi = resolveMermaidApi();
+    document.documentElement.classList.toggle('viewmd-has-mermaid', Boolean(mermaidApi));
     if (!mermaidApi) return;
 
     const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
@@ -167,7 +168,14 @@
       // Ignore if already initialized
     }
 
-    // 1. JetBrains Markdown mermaid fence blocks (<div class="mermaid" data-actual-fence-content="...">)
+    // 1. Standalone pre.mermaid blocks
+    const preBlocks = document.querySelectorAll('pre.mermaid:not(.viewmd-mermaid-rendered)');
+    preBlocks.forEach((block, index) => {
+      const source = (block.textContent || '').trim();
+      renderMermaidElement(block, source, `mermaid-pre-${Date.now()}-${index}`);
+    });
+
+    // 2. JetBrains Markdown mermaid fence blocks (<div class="mermaid" data-actual-fence-content="...">)
     const jbDivBlocks = document.querySelectorAll('div.mermaid[data-actual-fence-content]:not(.viewmd-mermaid-rendered)');
     jbDivBlocks.forEach((block, index) => {
       // Coexistence: skip if JetBrains' bundled Mermaid plugin already rendered this block
@@ -272,7 +280,9 @@
   }
 
   function renderPlantUmlDiagrams() {
-    if (!(window.__IntelliJTools && window.__IntelliJTools.messagePipe)) return;
+    const hasPipe = Boolean(window.__IntelliJTools && window.__IntelliJTools.messagePipe);
+    document.documentElement.classList.toggle('viewmd-has-puml-bridge', hasPipe);
+    if (!hasPipe) return;
 
     const codeBlocks = document.querySelectorAll('code.language-plantuml, code.language-puml');
     codeBlocks.forEach((code) => {
