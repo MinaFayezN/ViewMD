@@ -1,7 +1,7 @@
 [versions]
 junit = "4.13.2"
 plantuml = "1.2026.10"
-mockk = "1.14.12"
+mockk = "1.14.13"
 
 [libraries]
 junit = { module = "junit:junit", version.ref = "junit" }
